@@ -39,7 +39,6 @@ public class EngineService extends Service {
     public static final String EXTRA_SONG_NAME = "songName";
     public static final String EXTRA_DEVICE = "device";   // "CPU" or "Vulkan0"
     public static final String EXTRA_THREADS = "threads"; // 0 = engine default (all cores)
-    public static final String EXTRA_KIND = "kind";       // "sage" (default) or "mu" (MuScriptor)
 
     private static final String CHANNEL = "engine";
     private PowerManager.WakeLock wakeLock;
@@ -75,7 +74,6 @@ public class EngineService extends Service {
         final String songName = intent.getStringExtra(EXTRA_SONG_NAME);
         final String device = intent.getStringExtra(EXTRA_DEVICE);
         final int threads = intent.getIntExtra(EXTRA_THREADS, 0);
-        final String kind = intent.getStringExtra(EXTRA_KIND);
         if (audio == null || outDirPath == null || model == null || engine == null) {
             stopSelf();
             return START_NOT_STICKY;
@@ -114,12 +112,6 @@ public class EngineService extends Service {
                     // fallback below still appends to THIS run's log —
                     // only the start of a run clears it.
                     try { logFile(outDir).delete(); } catch (Throwable ignored) {}
-                    if ("mu".equals(kind)) {
-                        // MuScriptor (SheetStudio v2.0): separate engine,
-                        // separate flow — the SheetSage2 path below is
-                        // untouched.
-                        code = runMu(outDir, engine, model, audio, libDir, threads);
-                    } else {
                     code = runOnce(outDir, engine, model, audio, melodyOnly, libDir, dev, threads);
                     // GPU safety net: if a Vulkan run produced nothing,
                     // retry once on CPU instead of failing the song —
@@ -141,7 +133,6 @@ public class EngineService extends Service {
                                     + "downloaded, so there is no fast CPU fallback. Download Q8 (1.01 GB) "
                                     + "from the MODEL card, or run this song on CPU with F32 (slow).\n");
                         }
-                    }
                     }
                 } catch (Throwable e) {
                     appendLog(outDir, "Engine launch error: " + e + "\n");
@@ -301,251 +292,6 @@ public class EngineService extends Service {
         return proc.waitFor();
     }
 
-    // ------------------------------------------------------------ MuScriptor
-
-    /** MuScriptor run: decode the song to 16 kHz mono WAV (the engine's
-     *  required input), then run the muscriptor CLI, which writes a
-     *  multi-track transcription.mid + transcription.mid.summary.
-     *  Returns the engine exit code; -1 on a decode failure. */
-    private int runMu(File outDir, String engine, String model, String audio,
-                      String libDir, int threads) throws Exception {
-        File wav = new File(outDir, "input16k.wav");
-        appendLog(outDir, "[decode] preparing 16 kHz mono audio for MuScriptor…\n");
-        long secs;
-        try {
-            secs = decodeTo16kWav(new File(audio), wav, outDir);
-        } catch (Exception e) {
-            appendLog(outDir, "[decode] FAILED: " + e + "\n");
-            return -1;
-        }
-        appendLog(outDir, "[decode] ready: " + secs + " s of audio\n");
-        File mid = new File(outDir, "transcription.mid");
-        mid.delete();
-        new File(outDir, "transcription.mid.summary").delete();
-        List<String> cmd = new ArrayList<String>();
-        cmd.add(engine);
-        cmd.add(model);
-        cmd.add(wav.getAbsolutePath());
-        cmd.add(mid.getAbsolutePath());
-        if (threads > 0) { cmd.add("--threads"); cmd.add("" + threads); }
-        ProcessBuilder pb = new ProcessBuilder(cmd);
-        pb.directory(outDir);
-        pb.redirectErrorStream(true);
-        pb.environment().put("LD_LIBRARY_PATH", libDir == null ? "" : libDir);
-        appendLog(outDir, "[run] engine=muscriptor device=CPU threads="
-                + (threads > 0 ? "" + threads : "all") + " model=" + new File(model).getName() + "\n");
-        Process proc = pb.start();
-        // Same startup watchdog + kill handling as the SheetSage2 path:
-        // a watchdog kill must surface as an ordinary failed run.
-        final Process fproc = proc;
-        final boolean[] anyOut = { false };
-        final boolean[] wdKilled = { false };
-        Thread wd = new Thread(new Runnable() {
-            @Override public void run() {
-                try { Thread.sleep(180000); } catch (InterruptedException e) { return; }
-                if (!anyOut[0]) {
-                    appendLog(outDir, "[watchdog] no engine output for 180s after start — killing this run\n");
-                    wdKilled[0] = true;
-                    fproc.destroy();
-                    try { Thread.sleep(5000); } catch (InterruptedException e) { return; }
-                    if (!anyOut[0]) {
-                        try { fproc.destroyForcibly(); } catch (Throwable ignored) {}
-                    }
-                }
-            }
-        });
-        wd.setDaemon(true);
-        wd.start();
-        File log = logFile(outDir);
-        InputStream in = proc.getInputStream();
-        FileOutputStream fos = new FileOutputStream(log, true);
-        byte[] buf = new byte[4096];
-        int n;
-        long written = log.length();
-        boolean capped = false;
-        try {
-            while ((n = in.read(buf)) != -1) {
-                anyOut[0] = true;
-                if (written < 4_000_000L) {
-                    fos.write(buf, 0, n);
-                    fos.flush();
-                    written += n;
-                } else if (!capped) {
-                    capped = true;
-                    fos.write("\n[log capped at 4 MB — engine output continues unstored]\n".getBytes("UTF-8"));
-                    fos.flush();
-                }
-            }
-        } catch (java.io.IOException ioe) {
-            if (!wdKilled[0]) throw ioe;
-        }
-        fos.close();
-        wd.interrupt();
-        return proc.waitFor();
-    }
-
-    /** Decode any song file (MP3/WAV/…) to a 16 kHz mono PCM16 WAV.
-     *  Pass 1 decodes with MediaCodec to a mono temp file at the
-     *  native rate; pass 2 resamples (linear interpolation, with a
-     *  3-tap smoothing filter when downsampling) into the WAV.
-     *  Returns the audio length in seconds. */
-    private long decodeTo16kWav(File src, File dst, File outDir) throws Exception {
-        android.media.MediaExtractor ex = new android.media.MediaExtractor();
-        ex.setDataSource(src.getAbsolutePath());
-        int track = -1;
-        android.media.MediaFormat fmt = null;
-        for (int i = 0; i < ex.getTrackCount(); i++) {
-            android.media.MediaFormat f = ex.getTrackFormat(i);
-            String mime = f.getString(android.media.MediaFormat.KEY_MIME);
-            if (mime != null && mime.startsWith("audio/")) { track = i; fmt = f; break; }
-        }
-        if (track < 0) { ex.release(); throw new Exception("no audio track in the file"); }
-        ex.selectTrack(track);
-        String mime = fmt.getString(android.media.MediaFormat.KEY_MIME);
-        int inRate = fmt.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE);
-        int inCh = fmt.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT);
-        appendLog(outDir, "[decode] source: " + mime + ", " + inRate + " Hz, " + inCh + " ch\n");
-        android.media.MediaCodec dec = android.media.MediaCodec.createDecoderByType(mime);
-        dec.configure(fmt, null, null, 0);
-        dec.start();
-        File tmp = new File(outDir, "decode_mono.tmp");
-        java.io.BufferedOutputStream tos = new java.io.BufferedOutputStream(new FileOutputStream(tmp));
-        long totalFrames = 0;
-        try {
-            android.media.MediaCodec.BufferInfo info = new android.media.MediaCodec.BufferInfo();
-            boolean inEos = false, outEos = false;
-            byte[] carry = new byte[0];
-            while (!outEos) {
-                if (!inEos) {
-                    int inIdx = dec.dequeueInputBuffer(10000);
-                    if (inIdx >= 0) {
-                        java.nio.ByteBuffer ib = dec.getInputBuffer(inIdx);
-                        int sz = ex.readSampleData(ib, 0);
-                        if (sz < 0) {
-                            dec.queueInputBuffer(inIdx, 0, 0, 0,
-                                    android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM);
-                            inEos = true;
-                        } else {
-                            dec.queueInputBuffer(inIdx, 0, sz, ex.getSampleTime(), 0);
-                            ex.advance();
-                        }
-                    }
-                }
-                int outIdx = dec.dequeueOutputBuffer(info, 10000);
-                if (outIdx >= 0) {
-                    java.nio.ByteBuffer ob = dec.getOutputBuffer(outIdx);
-                    int frameBytes = 2 * inCh;
-                    int avail = info.size + carry.length;
-                    byte[] chunk = new byte[avail];
-                    System.arraycopy(carry, 0, chunk, 0, carry.length);
-                    ob.position(info.offset);
-                    ob.get(chunk, carry.length, info.size);
-                    int frames = avail / frameBytes;
-                    int used = frames * frameBytes;
-                    byte[] mono = new byte[frames * 2];
-                    for (int fr = 0; fr < frames; fr++) {
-                        int acc = 0;
-                        for (int c = 0; c < inCh; c++) {
-                            int o = fr * frameBytes + c * 2;
-                            acc += (short) ((chunk[o] & 0xFF) | (chunk[o + 1] << 8));
-                        }
-                        short v = (short) (acc / inCh);
-                        mono[fr * 2] = (byte) (v & 0xFF);
-                        mono[fr * 2 + 1] = (byte) ((v >> 8) & 0xFF);
-                    }
-                    tos.write(mono);
-                    totalFrames += frames;
-                    carry = new byte[avail - used];
-                    System.arraycopy(chunk, used, carry, 0, carry.length);
-                    dec.releaseOutputBuffer(outIdx, false);
-                    if ((info.flags & android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outEos = true;
-                } else if (outIdx == android.media.MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                    android.media.MediaFormat nf = dec.getOutputFormat();
-                    inRate = nf.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE);
-                    inCh = nf.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT);
-                }
-            }
-        } finally {
-            try { tos.close(); } catch (Exception ignored) {}
-            try { dec.stop(); dec.release(); } catch (Exception ignored) {}
-            ex.release();
-        }
-        // Pass 2: resample the mono temp file to 16 kHz into the WAV.
-        final double step = inRate / 16000.0;
-        final long totalIn = totalFrames;
-        final long totalOut = (long) (totalIn / step);
-        final java.io.RandomAccessFile rin = new java.io.RandomAccessFile(tmp, "r");
-        final short[] win = new short[8192];
-        final long[] winBase = { -1 };
-        final int[] winLen = { 0 };
-        class Win {
-            short at(long i) throws Exception {
-                if (i < 0) i = 0;
-                if (i >= totalIn) i = totalIn - 1;
-                if (winBase[0] < 0 || i < winBase[0] || i >= winBase[0] + winLen[0]) {
-                    long base = Math.max(0, i - 64);
-                    rin.seek(base * 2);
-                    int want = (int) Math.min(win.length, totalIn - base);
-                    byte[] rb = new byte[want * 2];
-                    rin.readFully(rb);
-                    for (int k = 0; k < want; k++) win[k] = (short) ((rb[k * 2] & 0xFF) | (rb[k * 2 + 1] << 8));
-                    winBase[0] = base;
-                    winLen[0] = want;
-                }
-                return win[(int) (i - winBase[0])];
-            }
-            short smooth(long i) throws Exception {
-                if (step <= 1.5) return at(i);
-                return (short) ((at(i - 1) + 2 * at(i) + at(i + 1)) / 4);
-            }
-        }
-        Win w = new Win();
-        java.io.RandomAccessFile rout = new java.io.RandomAccessFile(dst, "rw");
-        rout.setLength(0);
-        rout.write(new byte[44]); // header patched below
-        byte[] obuf = new byte[8192 * 2];
-        int opos = 0;
-        for (long i = 0; i < totalOut; i++) {
-            double pos = i * step;
-            long i0 = (long) pos;
-            double frac = pos - i0;
-            int s0 = w.smooth(i0);
-            int s1 = w.smooth(i0 + 1);
-            short v = (short) (s0 + (int) ((s1 - s0) * frac));
-            obuf[opos++] = (byte) (v & 0xFF);
-            obuf[opos++] = (byte) ((v >> 8) & 0xFF);
-            if (opos == obuf.length) { rout.write(obuf); opos = 0; }
-        }
-        if (opos > 0) rout.write(obuf, 0, opos);
-        long dataBytes = totalOut * 2;
-        rout.seek(0);
-        rout.writeBytes("RIFF");
-        writeU32le(rout, 36 + dataBytes);
-        rout.writeBytes("WAVE");
-        rout.writeBytes("fmt ");
-        writeU32le(rout, 16);
-        writeU16le(rout, 1);
-        writeU16le(rout, 1);
-        writeU32le(rout, 16000);
-        writeU32le(rout, 32000);
-        writeU16le(rout, 2);
-        writeU16le(rout, 16);
-        rout.writeBytes("data");
-        writeU32le(rout, dataBytes);
-        rout.close();
-        rin.close();
-        tmp.delete();
-        return totalOut / 16000;
-    }
-
-    private static void writeU32le(java.io.RandomAccessFile f, long v) throws Exception {
-        f.write((int) (v & 0xFF)); f.write((int) ((v >> 8) & 0xFF));
-        f.write((int) ((v >> 16) & 0xFF)); f.write((int) ((v >> 24) & 0xFF));
-    }
-
-    private static void writeU16le(java.io.RandomAccessFile f, int v) throws Exception {
-        f.write(v & 0xFF); f.write((v >> 8) & 0xFF);
-    }
 
     private Notification buildNotification(String songName) {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
@@ -560,7 +306,7 @@ public class EngineService extends Service {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, CHANNEL)
                 : new Notification.Builder(this);
-        b.setContentTitle("SheetStudio — transcribing")
+        b.setContentTitle("SheetSage2 — transcribing")
          .setContentText(songName + " · keep this notification = engine protected")
          .setSmallIcon(android.R.drawable.ic_media_play)
          .setContentIntent(pi)

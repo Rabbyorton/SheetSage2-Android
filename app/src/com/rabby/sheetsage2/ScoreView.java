@@ -131,10 +131,25 @@ public class ScoreView extends View {
         d.barQ = d.meterNum * (4.0 / d.meterDen);
         double unitQ = 4.0 * frac(abc.unitLength, 0.125); // L unit in quarter beats
 
+        // First voice only (v1.26): the engine writes two simultaneous
+        // voices (V: Vocal, V: Ins) interleaved group by group. The
+        // staff shows the first voice; v1.25 concatenated both voices
+        // end-to-end, doubling the score with the instrumental notes
+        // in the wrong places.
         StringBuilder sb = new StringBuilder();
+        String firstVoiceId = null;
+        boolean inFirstVoice = true;
         for (String line : abc.bodyLines) {
             String t = line.trim();
+            if (t.startsWith("V:")) {
+                String rest = t.substring(2).trim();
+                String id = rest.isEmpty() ? "" : rest.split("\\s+")[0];
+                if (firstVoiceId == null) firstVoiceId = id;
+                inFirstVoice = id.equals(firstVoiceId);
+                continue;
+            }
             if (t.matches("^[A-Za-z]:.*")) continue;
+            if (!inFirstVoice) continue;
             sb.append(line).append('\n');
         }
         String s = sb.toString();
@@ -211,6 +226,18 @@ public class ScoreView extends View {
             else if (c == '=') { acc = 0; has = true; p++; }
             if (p < n && Character.isLetter(s.charAt(p))) {
                 char nc = s.charAt(p);
+                if (nc == 'Z') {
+                    // multi-measure rest (v1.26): count × whole bars.
+                    // v1.25 ignored Z, shifting every later note
+                    // early by whole bars.
+                    double[] zdur = new double[]{1.0};
+                    int zafter = readDur(s, p + 1, zdur);
+                    Note znt = new Note();
+                    znt.rest = true; znt.acc = 0; znt.hasAcc = false;
+                    znt.startQ = tick; znt.durQ = zdur[0] * d.barQ; znt.tieIn = false;
+                    d.notes.add(znt);
+                    tick += znt.durQ; i = zafter; continue;
+                }
                 boolean isRest = (nc == 'z' || nc == 'x');
                 if (isRest || letterIdx(Character.toUpperCase(nc)) >= 0) {
                     int after = p + 1;

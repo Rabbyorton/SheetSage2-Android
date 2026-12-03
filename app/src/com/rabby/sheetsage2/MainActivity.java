@@ -74,13 +74,6 @@ public class MainActivity extends Activity {
     static final String MERT_F32_FILE = "MERT-v2-FullSong-F32.gguf";
     static final long HEAD_F32_MIN = 200_000_000L;    // real: ~229 MB
     static final long MERT_F32_MIN = 2_400_000_000L;  // real: ~2.53 GB
-    // MuScriptor medium (SheetStudio v2.0) — multi-instrument
-    // transcription: audio → multi-track MIDI. Engine muscriptor.cpp
-    // (MIT code); weights CC BY-NC 4.0 (non-commercial use only).
-    static final String MU_FILE = "muscriptor-medium-f16.gguf";
-    static final String MU_URL = "https://huggingface.co/DamRsn/muscriptor-gguf/resolve/main/v1/muscriptor-medium-f16.gguf";
-    static final long MU_SIZE = 618_442_496L;   // exact bytes
-    static final long MU_MIN = 600_000_000L;
 
     // Theme-driven colors (Settings: theme base + accent palette).
     // Assigned by applyTheme() before buildUi(); defaults = Dark/Orion.
@@ -100,7 +93,6 @@ public class MainActivity extends Activity {
     private String prefDevice = "cpu";     // cpu | gpu
     private String prefModel = "auto";     // auto | q8 | f32
     private int prefThreads = 0;           // 0 = all cores
-    private String prefEngine = "sage";    // sage | mu (SheetStudio v2.0)
 
     private void loadPrefs() {
         android.content.SharedPreferences sp = getSharedPreferences("settings", MODE_PRIVATE);
@@ -109,7 +101,6 @@ public class MainActivity extends Activity {
         prefDevice = sp.getString("device", "cpu");
         prefModel = sp.getString("model", "auto");
         prefThreads = sp.getInt("threads", 0);
-        prefEngine = sp.getString("engine", "sage");
     }
 
     private void savePrefs() {
@@ -119,7 +110,6 @@ public class MainActivity extends Activity {
                 .putString("device", prefDevice)
                 .putString("model", prefModel)
                 .putInt("threads", prefThreads)
-                .putString("engine", prefEngine)
                 .apply();
     }
 
@@ -170,14 +160,7 @@ public class MainActivity extends Activity {
     // score panel
     private ScoreView scoreView;
     private ScrollView scoreScroll;
-    // SheetStudio v2.0 — engine-mode UI (Lead sheet / Multi-instrument)
-    private TextView segEngSage, segEngMu, engineNote;
-    private TextView muStatus, muDesc;
-    private Button downloadMuBtn, deleteMuBtn;
-    private LinearLayout sageRow1, sageRow2, muRow, scoreCard;
-    private String pendingKind = "sage";   // engine of the running/last run
-    private boolean muResultsActive = false;
-    private boolean muListenLoaded = false;
+    private LinearLayout scoreCard;
     private TextView scorePlaceholder, timeLabel;
     private SeekBar seekBar;
     private Button listenBtn, midiBtn, pdfBtn, instrBtn, voiceDownBtn, voiceUpBtn;
@@ -188,7 +171,7 @@ public class MainActivity extends Activity {
     private int lastGenTranspose = Integer.MIN_VALUE;
     private boolean lastGenInstr = false;
 
-    private File modelsDir, songsDir, outputsDir, outputsMuDir, historyFile, currentRunFile;
+    private File modelsDir, songsDir, outputsDir, historyFile, currentRunFile;
     private File currentSong = null;
     private String currentSongName = "";
     private File currentOutDir = null;
@@ -239,7 +222,6 @@ public class MainActivity extends Activity {
         modelsDir = new File(getFilesDir(), "models"); modelsDir.mkdirs();
         songsDir = new File(getFilesDir(), "songs"); songsDir.mkdirs();
         outputsDir = new File(getFilesDir(), "outputs"); outputsDir.mkdirs();
-        outputsMuDir = new File(getFilesDir(), "outputs_mu"); outputsMuDir.mkdirs();
         historyFile = new File(getFilesDir(), "history.json");
         currentRunFile = new File(getFilesDir(), "current_run.txt");
         loadPrefs();
@@ -257,10 +239,9 @@ public class MainActivity extends Activity {
         }
         getWindow().getDecorView().setSystemUiVisibility(vis);
         buildUi();
-        applyEngineMode();
         String vn = "?";
         try { vn = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) {}
-        log("SheetStudio v" + vn);
+        log("SheetSage2 v" + vn);
         // EVERYTHING else happens after the first frame, each step in
         // its own try/catch: opening the app must always show the UI,
         // even if a leftover file from a crashed run is damaged.
@@ -457,7 +438,7 @@ public class MainActivity extends Activity {
 
         // Header (Suno-style)
         LinearLayout header = row();
-        TextView title = label("♪ SheetStudio", 26, TEXT, true);
+        TextView title = label("♪ SheetSage2", 26, TEXT, true);
         LinearLayout.LayoutParams tlp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         title.setLayoutParams(tlp2);
         header.addView(title);
@@ -475,7 +456,7 @@ public class MainActivity extends Activity {
         });
         header.addView(settingsBtn);
         root.addView(header);
-        root.addView(label("Audio → lead sheet · multi-instrument MIDI · score — local, offline, on your phone", 12.5f, MUTED, false));
+        root.addView(label("Audio → lead sheet · score · MIDI — local, offline, on your phone", 12.5f, MUTED, false));
 
         // Model card
         LinearLayout mc = card();
@@ -486,7 +467,6 @@ public class MainActivity extends Activity {
         modelProgress.setMax(1000); modelProgress.setVisibility(View.GONE);
         mc.addView(modelProgress);
         LinearLayout mr = row();
-        sageRow1 = mr;
         downloadBtn = chipButton("Download model (~1.0 GB)");
         downloadBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { toggleDownload(); }
@@ -504,7 +484,6 @@ public class MainActivity extends Activity {
         f32Status = label("GPU model (F32): Checking…", 13, TEXT, false);
         mc.addView(f32Status);
         LinearLayout fr = row();
-        sageRow2 = fr;
         downloadF32Btn = chipButton("Download F32 for GPU (~2.76 GB)");
         downloadF32Btn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { toggleDownloadF32(); }
@@ -519,25 +498,6 @@ public class MainActivity extends Activity {
         mc.addView(fr);
         f32Desc = label("The GPU needs the unquantized F32 pair — your Adreno driver cannot compile the Q8 shaders. CPU keeps using the smaller Q8 pair.", 11, MUTED, false);
         mc.addView(f32Desc);
-        // MuScriptor model row (SheetStudio v2.0) — visible only in
-        // Multi-instrument mode; applyEngineMode() owns visibility.
-        muStatus = label("MuScriptor medium: Checking…", 13, TEXT, false);
-        mc.addView(muStatus);
-        muRow = row();
-        downloadMuBtn = chipButton("Download MuScriptor (~590 MB)");
-        downloadMuBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { toggleDownloadMu(); }
-        });
-        muRow.addView(downloadMuBtn);
-        deleteMuBtn = chipButton("Delete");
-        deleteMuBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { confirmDeleteMu(); }
-        });
-        muRow.addView(deleteMuBtn);
-        ratioRow(downloadMuBtn, deleteMuBtn);
-        mc.addView(muRow);
-        muDesc = label("Multi-instrument transcription by Kyutai × Mirelo: every instrument as its own MIDI track. CPU only. Weights are CC BY-NC — personal use, not for paid client work.", 11, MUTED, false);
-        mc.addView(muDesc);
         root.addView(mc);
 
         // Song card
@@ -574,30 +534,6 @@ public class MainActivity extends Activity {
         sc.addView(sr);
         root.addView(sc);
 
-        // Engine selector (SheetStudio v2.0): two transcription
-        // engines in one app, same segmented style as the score modes.
-        LinearLayout eseg = new LinearLayout(this);
-        eseg.setOrientation(LinearLayout.HORIZONTAL);
-        GradientDrawable ebg = new GradientDrawable();
-        ebg.setColor(BTN); ebg.setCornerRadius(dp(11));
-        eseg.setBackground(ebg);
-        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        elp.setMargins(0, dp(4), 0, dp(6));
-        eseg.setLayoutParams(elp);
-        segEngSage = segButton("Lead sheet");
-        segEngMu = segButton("Multi-instrument");
-        segEngSage.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { setEngine("sage"); }
-        });
-        segEngMu.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { setEngine("mu"); }
-        });
-        eseg.addView(segEngSage);
-        eseg.addView(segEngMu);
-        root.addView(eseg);
-        engineNote = label("", 11.5f, MUTED, false);
-        root.addView(engineNote);
 
         // Transcribe
         transcribeBtn = new Button(this);
@@ -801,48 +737,8 @@ public class MainActivity extends Activity {
         }
     }
 
-    // ------------------------------------------------------------ engine mode (v2.0)
-    private void setEngine(String e) {
-        prefEngine = e;
-        savePrefs();
-        applyEngineMode();
-    }
 
-    private void styleEngineSeg() {
-        TextView[] segs = { segEngSage, segEngMu };
-        boolean[] ons = { !"mu".equals(prefEngine), "mu".equals(prefEngine) };
-        for (int i = 0; i < segs.length; i++) {
-            if (segs[i] == null) continue;
-            GradientDrawable g = new GradientDrawable();
-            g.setColor(ons[i] ? ACCENT : Color.TRANSPARENT);
-            g.setCornerRadius(dp(9));
-            segs[i].setBackground(g);
-            segs[i].setTextColor(ons[i] ? Color.WHITE : MUTED);
-            segs[i].setTypeface(ons[i] ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-        }
-    }
 
-    /** Show the selected engine's model rows and hide the other's;
-     *  the SCORE card belongs to Lead sheet mode only. */
-    private void applyEngineMode() {
-        boolean mu = "mu".equals(prefEngine);
-        styleEngineSeg();
-        int sageVis = mu ? View.GONE : View.VISIBLE;
-        int muVis = mu ? View.VISIBLE : View.GONE;
-        if (modelStatus != null) modelStatus.setVisibility(sageVis);
-        if (sageRow1 != null) sageRow1.setVisibility(sageVis);
-        if (modelDesc != null) modelDesc.setVisibility(!mu && !modelReady() ? View.VISIBLE : View.GONE);
-        if (f32Status != null) f32Status.setVisibility(sageVis);
-        if (sageRow2 != null) sageRow2.setVisibility(sageVis);
-        if (f32Desc != null) f32Desc.setVisibility(!mu && !f32Ready() ? View.VISIBLE : View.GONE);
-        if (muStatus != null) muStatus.setVisibility(muVis);
-        if (muRow != null) muRow.setVisibility(muVis);
-        if (muDesc != null) muDesc.setVisibility(mu && !muReady() ? View.VISIBLE : View.GONE);
-        if (scoreCard != null) scoreCard.setVisibility(mu ? View.GONE : View.VISIBLE);
-        if (engineNote != null) engineNote.setText(mu
-                ? "Multi-instrument: every instrument as its own MIDI track (MuScriptor · CPU). No lead-sheet score in this mode."
-                : "Lead sheet: melody + chords with a rendered score (SheetSage2).");
-    }
 
     private void setMode(int m) {
         mode = m;
@@ -1067,11 +963,7 @@ public class MainActivity extends Activity {
         return headF32File().length() > HEAD_F32_MIN && mertF32File().length() > MERT_F32_MIN;
     }
 
-    private File muFile() { return new File(modelsDir, MU_FILE); }
 
-    private boolean muReady() {
-        return muFile().length() > MU_MIN;
-    }
 
     private void refreshModelStatus() {
         if (modelReady()) {
@@ -1079,7 +971,7 @@ public class MainActivity extends Activity {
             downloadBtn.setText("Re-download");
             if (modelDesc != null) modelDesc.setVisibility(View.GONE);
         } else {
-            if (modelDesc != null) modelDesc.setVisibility("mu".equals(prefEngine) ? View.GONE : View.VISIBLE);
+            if (modelDesc != null) modelDesc.setVisibility(View.VISIBLE);
             String have = "";
             if (headFile().exists()) have += " head " + fmtSize(headFile().length());
             if (mertFile().exists()) have += " mert " + fmtSize(mertFile().length());
@@ -1100,27 +992,13 @@ public class MainActivity extends Activity {
                 downloadF32Btn.setText("Re-download F32");
                 if (f32Desc != null) f32Desc.setVisibility(View.GONE);
             } else {
-                if (f32Desc != null) f32Desc.setVisibility("mu".equals(prefEngine) ? View.GONE : View.VISIBLE);
+                if (f32Desc != null) f32Desc.setVisibility(View.VISIBLE);
                 String have = "";
                 if (headF32File().exists()) have += " head " + fmtSize(headF32File().length());
                 if (mertF32File().exists()) have += " mert " + fmtSize(mertF32File().length());
                 f32Status.setText("GPU model (F32): Not downloaded" + (have.isEmpty() ? "" : " (" + have.trim() + ")"));
                 downloadF32Btn.setText("Download F32 for GPU (~2.76 GB)");
             }
-        }
-        if (muStatus != null) {
-            if (muReady()) {
-                muStatus.setText("MuScriptor medium: Ready ✓ (" + fmtSize(muFile().length()) + ")");
-                downloadMuBtn.setText("Re-download");
-                if (muDesc != null && "mu".equals(prefEngine)) muDesc.setVisibility(View.GONE);
-            } else {
-                if (muDesc != null && "mu".equals(prefEngine)) muDesc.setVisibility(View.VISIBLE);
-                muStatus.setText("MuScriptor medium: Not downloaded");
-                downloadMuBtn.setText("Download MuScriptor (~590 MB)");
-            }
-        }
-        if (deleteMuBtn != null) {
-            deleteMuBtn.setVisibility(muFile().length() > 0 ? View.VISIBLE : View.GONE);
         }
     }
 
@@ -1171,81 +1049,7 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    /** MuScriptor medium download (single file, exact-size verified). */
-    private void toggleDownloadMu() {
-        if (downloading) {
-            if (downloader != null) downloader.cancel();
-            return;
-        }
-        downloading = true;
-        downloader = new Downloader();
-        downloadMuBtn.setText("Cancel download");
-        modelProgress.setVisibility(View.VISIBLE);
-        modelProgress.setProgress(0);
-        acquireWakeLock();
-        new Thread(new Runnable() {
-            @Override public void run() {
-                Downloader.Listener listener = new Downloader.Listener() {
-                    @Override public void onProgress(final String name, final long done, final long total) {
-                        ui.post(new Runnable() {
-                            @Override public void run() {
-                                muStatus.setText("Downloading " + name + " — " + fmtSize(done)
-                                        + (total > 0 ? " / " + fmtSize(total) : ""));
-                                if (total > 0) modelProgress.setProgress((int) (1000 * done / total));
-                            }
-                        });
-                    }
-                    @Override public void onFileDone(String name) { log("Downloaded: " + name); }
-                    @Override public void onError(final String message) { log("Download error: " + message); }
-                };
-                boolean ok = downloader.download(MU_URL, muFile(), listener);
-                final boolean success = ok && muFile().length() == MU_SIZE;
-                final boolean sizeWrong = ok && !success;
-                ui.post(new Runnable() {
-                    @Override public void run() {
-                        downloading = false;
-                        modelProgress.setVisibility(View.GONE);
-                        releaseWakeLock();
-                        refreshModelStatus();
-                        applyEngineMode();
-                        if (success) {
-                            log("MuScriptor model ready ✓ — Multi-instrument mode can transcribe.");
-                            toast("MuScriptor ready ✓");
-                        } else if (sizeWrong) {
-                            log("MuScriptor download finished but the file size is wrong ("
-                                    + muFile().length() + " bytes, expected " + MU_SIZE
-                                    + ") — tap Re-download.");
-                        }
-                    }
-                });
-            }
-        }).start();
-    }
 
-    /** Delete the MuScriptor model (with confirmation). */
-    private void confirmDeleteMu() {
-        if (downloading) { toast("Wait for the download to finish"); return; }
-        if (transcribing) { toast("Wait for the transcription to finish"); return; }
-        final File f = muFile();
-        long size = f.length();
-        if (size == 0) { toast("Nothing to delete"); return; }
-        new AlertDialog.Builder(this)
-                .setTitle("Delete MuScriptor model?")
-                .setMessage("Frees " + fmtSize(size) + ". You can re-download it anytime from this card.")
-                .setPositiveButton("Delete", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
-                        long freed = f.length();
-                        f.delete();
-                        new File(f.getAbsolutePath() + ".part").delete();
-                        refreshModelStatus();
-                        applyEngineMode();
-                        log("Deleted the MuScriptor model — freed " + fmtSize(freed) + ".");
-                        toast("Model deleted");
-                    }
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
-    }
 
     /** Delete one model pair (with confirmation) to reclaim storage. */
     private void confirmDeleteModels(final boolean f32) {
@@ -1432,7 +1236,6 @@ public class MainActivity extends Activity {
     }
 
     private void toggleListen() {
-        if (muResultsActive) { toggleMuListen(); return; }
         if (currentAbc == null || currentOutDir == null) { toast("Transcribe a song first"); return; }
         if (scorePlayer != null && scorePlayer.isPlaying()) {
             scorePlayer.pause();
@@ -1442,43 +1245,6 @@ public class MainActivity extends Activity {
         startScorePlayback(0);
     }
 
-    /** Listen for MuScriptor results: play the multi-track MIDI
-     *  file directly (there is no ABC to regenerate variants from). */
-    private void toggleMuListen() {
-        if (currentOutDir == null) { toast("Transcribe a song first"); return; }
-        try {
-            if (scorePlayer != null && scorePlayer.isPlaying()) {
-                scorePlayer.pause();
-                listenBtn.setText("▷ Listen");
-                return;
-            }
-            if (scorePlayer != null && muListenLoaded) {
-                scorePlayer.start();
-                listenBtn.setText("❚❚ Pause");
-                ui.post(playUpdater);
-                return;
-            }
-            stopScorePlayer();
-            File f = new File(currentOutDir, "transcription.mid");
-            if (!f.exists()) { toast("No MIDI yet"); return; }
-            scorePlayer = new MediaPlayer();
-            scorePlayer.setDataSource(f.getAbsolutePath());
-            scorePlayer.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
-                @Override public void onCompletion(MediaPlayer mp) {
-                    listenBtn.setText("▷ Listen");
-                    seekBar.setProgress(0);
-                    muListenLoaded = false;
-                }
-            });
-            scorePlayer.prepare();
-            scorePlayer.start();
-            muListenLoaded = true;
-            listenBtn.setText("❚❚ Pause");
-            ui.post(playUpdater);
-        } catch (Exception e) {
-            log("Listen error: " + e.getMessage());
-        }
-    }
 
     private void startScorePlayback(int seekMs) {
         try {
@@ -1518,7 +1284,6 @@ public class MainActivity extends Activity {
             scorePlayer.release();
             scorePlayer = null;
         }
-        muListenLoaded = false;
         if (listenBtn != null) listenBtn.setText("▷ Listen");
     }
 
@@ -1879,7 +1644,7 @@ public class MainActivity extends Activity {
                         if (audio.exists()) setSong(audio, e.optString("song"));
                         if (out.exists()) {
                             stopScorePlayer();
-                            loadAnyResults(out);
+                            loadResults(out);
                             log("Loaded from Songbook: " + e.optString("song"));
                         } else {
                             log("That Songbook entry's files are gone.");
@@ -1900,7 +1665,7 @@ public class MainActivity extends Activity {
         File abc = new File(currentOutDir, "score.abc");
         File mid = new File(currentOutDir, "transcription.mid");
         if (abc.exists() && exportOne(abc, "text/vnd.abc")) done++;
-        if (mid.exists() && exportOne(mid, "audio/midi", currentOutDir.getName(), muResultsActive)) done++;
+        if (mid.exists() && exportOne(mid, "audio/midi", currentOutDir.getName())) done++;
         toast(done > 0 ? "Exported to Downloads/SheetSage2" : "Export failed");
         log("Exported " + done + " file(s) to Downloads/SheetSage2");
     }
@@ -1908,9 +1673,9 @@ public class MainActivity extends Activity {
     private void exportMidi() {
         if (currentOutDir == null || Build.VERSION.SDK_INT < 29) { toast("Nothing to export yet"); return; }
         File mid = new File(currentOutDir, "transcription.mid");
-        if (mid.exists() && exportOne(mid, "audio/midi", currentOutDir.getName(), muResultsActive)) {
+        if (mid.exists() && exportOne(mid, "audio/midi", currentOutDir.getName())) {
             toast("MIDI saved to Downloads/SheetSage2");
-            log("MIDI exported: " + exportDisplayName("transcription.mid", currentOutDir.getName(), muResultsActive));
+            log("MIDI exported: " + exportDisplayName("transcription.mid", currentOutDir.getName()));
         } else {
             toast("MIDI export failed");
         }
@@ -1970,19 +1735,12 @@ public class MainActivity extends Activity {
      *  Internal app files keep their original names — only the
      *  Downloads copies are renamed. */
     private static String exportDisplayName(String srcName, String sub) {
-        return exportDisplayName(srcName, sub, false);
-    }
 
-    /** MuScriptor variant: its transcription.mid is a multi-track
-     *  file, distinct from the same song's lead-sheet MIDI — it gets
-     *  a _multitrack suffix so the two never overwrite each other in
-     *  Downloads. */
-    private static String exportDisplayName(String srcName, String sub, boolean mu) {
         if (sub == null || sub.isEmpty()) return srcName;
         String base = sub.replaceAll("[_\\s]+$", "");
         if (base.isEmpty()) return srcName;
         if (srcName.equals("score.abc")) return base + ".abc";
-        if (srcName.equals("transcription.mid")) return base + (mu ? "_multitrack.mid" : ".mid");
+        if (srcName.equals("transcription.mid")) return base + ".mid";
         if (srcName.equals("score.pdf")) return base + ".pdf";
         int dot = srcName.lastIndexOf('.');
         String stem = dot > 0 ? srcName.substring(0, dot) : srcName;
@@ -1994,13 +1752,9 @@ public class MainActivity extends Activity {
      *  Any earlier copy of the same name in that folder is replaced,
      *  so re-exports never pile up "(1)" duplicates. */
     private boolean exportOne(File src, String mime, String sub) {
-        return exportOne(src, mime, sub, false);
-    }
-
-    private boolean exportOne(File src, String mime, String sub, boolean mu) {
         try {
             String rel = "Download/SheetSage2" + (sub == null || sub.isEmpty() ? "" : "/" + sub);
-            String disp = exportDisplayName(src.getName(), sub, mu);
+            String disp = exportDisplayName(src.getName(), sub);
             try {
                 getContentResolver().delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
                         MediaStore.Downloads.RELATIVE_PATH + "=? AND "
@@ -2048,10 +1802,6 @@ public class MainActivity extends Activity {
      *  any file manager (the app sandbox is invisible to other
      *  apps). Returns how many files were copied. */
     private int exportSongOutputs(File outDir) {
-        return exportSongOutputs(outDir, false);
-    }
-
-    private int exportSongOutputs(File outDir, boolean mu) {
         if (outDir == null || Build.VERSION.SDK_INT < 29) return 0;
         String[] names = { "score.abc", "transcription.mid", "score.pdf",
                 "melody_vocal.mid", "melody_instrumental.mid", "chords.mid",
@@ -2059,7 +1809,7 @@ public class MainActivity extends Activity {
         int done = 0;
         for (String name : names) {
             File f = new File(outDir, name);
-            if (f.exists() && f.length() > 0 && exportOne(f, mimeFor(f), outDir.getName(), mu)) done++;
+            if (f.exists() && f.length() > 0 && exportOne(f, mimeFor(f), outDir.getName())) done++;
         }
         return done;
     }
@@ -2069,69 +1819,10 @@ public class MainActivity extends Activity {
         return getApplicationInfo().nativeLibraryDir + "/libyue_transcribe.so";
     }
 
-    private String muEnginePath() {
-        return getApplicationInfo().nativeLibraryDir + "/libmuscriptor.so";
-    }
 
-    /** MuScriptor run (SheetStudio v2.0): its own output root so its
-     *  transcription.mid never collides with the lead-sheet one, and
-     *  an engine_kind.txt marker so completion/history know which
-     *  results screen to show. */
-    private void startMuTranscription() {
-        if (transcribing) return;
-        if (currentSong == null) { toast("Open a song first"); return; }
-        if (!muReady()) {
-            log("ERROR: MuScriptor model not downloaded — tap Download MuScriptor in the MODEL card.");
-            toast("Download the MuScriptor model first");
-            return;
-        }
-        String stem = currentSong.getName().replaceAll("\\.[^.]+$", "");
-        final File outDir = new File(outputsMuDir, sanitize(stem));
-        outDir.mkdirs();
-        currentOutDir = outDir;
-        pendingDisplay = currentSongName;
-        pendingAudio = currentSong;
-        pendingKind = "mu";
-        lastEngineLogPos = 0;
-        try { writeText(currentRunFile, outDir.getAbsolutePath()); } catch (Exception ignored) {}
-        try { writeText(new File(outDir, "engine_kind.txt"), "mu"); } catch (Exception ignored) {}
-
-        Intent svc = new Intent(this, EngineService.class);
-        svc.putExtra(EngineService.EXTRA_KIND, "mu");
-        svc.putExtra(EngineService.EXTRA_AUDIO, currentSong.getAbsolutePath());
-        svc.putExtra(EngineService.EXTRA_OUTDIR, outDir.getAbsolutePath());
-        svc.putExtra(EngineService.EXTRA_MODEL, muFile().getAbsolutePath());
-        svc.putExtra(EngineService.EXTRA_ENGINE, muEnginePath());
-        svc.putExtra(EngineService.EXTRA_LIBDIR, getApplicationInfo().nativeLibraryDir);
-        svc.putExtra(EngineService.EXTRA_SONG_NAME, currentSongName);
-        svc.putExtra(EngineService.EXTRA_DEVICE, "CPU");
-        svc.putExtra(EngineService.EXTRA_THREADS, prefThreads);
-        try {
-            if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc); else startService(svc);
-        } catch (Exception e) {
-            expandLog();
-            log("Could not start the engine service: " + e);
-            toast("Engine service would not start — see log");
-            return;
-        }
-
-        transcribing = true;
-        runStarted = System.currentTimeMillis();
-        runStage = 0; decN = 0; decTotal = 0;
-        transcribeBtn.setEnabled(false);
-        progress.setProgress(0);
-        progress.setVisibility(View.VISIBLE);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        log("Transcribing → " + currentSongName);
-        log("Engine: MuScriptor (multi-instrument) · model muscriptor-medium · threads "
-                + (prefThreads > 0 ? "" + prefThreads : "all")
-                + " · protected service — safe to leave this screen. Fan on for long songs.");
-        ui.post(poller);
-    }
 
     private void startTranscription() {
         if (transcribing) return;
-        if ("mu".equals(prefEngine)) { startMuTranscription(); return; }
         if (currentSong == null) { toast("Open a song first"); return; }
         if (!modelReady() && !f32Ready()) {
             log("ERROR: no model pair ready — tap Download model first.");
@@ -2175,10 +1866,8 @@ public class MainActivity extends Activity {
         currentOutDir = outDir;
         pendingDisplay = currentSongName;
         pendingAudio = currentSong;
-        pendingKind = "sage";
         lastEngineLogPos = 0;
         try { writeText(currentRunFile, outDir.getAbsolutePath()); } catch (Exception ignored) {}
-        try { writeText(new File(outDir, "engine_kind.txt"), "sage"); } catch (Exception ignored) {}
 
         Intent svc = new Intent(this, EngineService.class);
         svc.putExtra(EngineService.EXTRA_AUDIO, currentSong.getAbsolutePath());
@@ -2255,8 +1944,6 @@ public class MainActivity extends Activity {
                 currentOutDir = outDir;
                 transcribing = true;
                 runStage = 0; decN = 0; decTotal = 0;
-                try { pendingKind = readText(new File(outDir, "engine_kind.txt")).trim(); }
-                catch (Exception ignored) { pendingKind = "sage"; }
                 transcribeBtn.setEnabled(false);
                 progress.setVisibility(View.VISIBLE);
                 getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -2296,16 +1983,6 @@ public class MainActivity extends Activity {
                 return;
             }
             long s = (System.currentTimeMillis() - runStarted) / 1000;
-            if ("mu".equals(pendingKind)) {
-                // MuScriptor prints no stage lines the poller can key
-                // off — creep the bar and show elapsed time honestly.
-                int pct = 60 + (int) (400 * (1 - Math.exp(-s / 420.0)));
-                progress.setProgress(pct);
-                statusLabel.setText(String.format(Locale.US,
-                        "Transcribing all instruments (MuScriptor)… %d:%02d elapsed · %d%% — safe to switch apps",
-                        s / 60, s % 60, pct / 10));
-                return;
-            }
             int pct;
             String stageText;
             if (runStage >= 4) {
@@ -2411,35 +2088,6 @@ public class MainActivity extends Activity {
     private void onTranscriptionDone(int exit, File outDir, String display, File audio) {
         long s = (System.currentTimeMillis() - runStarted) / 1000;
         statusLabel.setText("Done in " + (s / 60) + ":" + String.format(Locale.US, "%02d", s % 60));
-        boolean mu = false;
-        try { mu = "mu".equals(readText(new File(outDir, "engine_kind.txt")).trim()); }
-        catch (Exception ignored) {}
-        if (mu) {
-            File mid = new File(outDir, "transcription.mid");
-            if (exit != 0 || !mid.exists() || mid.length() == 0) {
-                progress.setProgress(0);
-                progress.setVisibility(View.GONE);
-                statusLabel.setText("Transcription failed — see log");
-                expandLog();
-                log("Transcription FAILED (exit " + exit + "). Engine's words are in the log above.");
-                return;
-            }
-            log("Transcription finished ✓");
-            loadMuResults(outDir);
-            int exported = exportSongOutputs(outDir, true);
-            if (exported > 0) {
-                log("Files saved to Download/SheetSage2/" + outDir.getName() + "/ (" + exported + " file(s))");
-                toast("Saved to Downloads/SheetSage2/" + outDir.getName());
-                try { new FileOutputStream(new File(outDir, ".exported")).close(); } catch (Exception ignored) {}
-            }
-            if (audio != null && display != null) {
-                addHistory(display, audio, outDir);
-                refreshLibrary();
-            }
-            pendingDisplay = null;
-            pendingAudio = null;
-            return;
-        }
         File abcFile = new File(outDir, "score.abc");
         if (exit != 0 || !abcFile.exists() || abcFile.length() == 0) {
             progress.setProgress(0);
@@ -2468,80 +2116,13 @@ public class MainActivity extends Activity {
         pendingAudio = null;
     }
 
-    /** Show whichever results an output folder holds: the marker
-     *  file decides (MuScriptor folders carry engine_kind.txt=mu;
-     *  everything else is a lead-sheet result). */
-    private void loadAnyResults(File outDir) {
-        boolean mu = false;
-        try { mu = "mu".equals(readText(new File(outDir, "engine_kind.txt")).trim()); }
-        catch (Exception ignored) {}
-        if (mu) loadMuResults(outDir); else loadResults(outDir);
-    }
 
-    /** MuScriptor results: a multi-track MIDI + the engine's summary
-     *  (total notes, per-instrument counts). No ABC, no rendered
-     *  score — Listen plays the multi-track MIDI directly. */
-    private void loadMuResults(File outDir) {
-        try {
-            currentOutDir = outDir;
-            currentAbc = null;
-            muResultsActive = true;
-            muListenLoaded = false;
-            File mid = new File(outDir, "transcription.mid");
-            int total = 0, tracks = 0;
-            StringBuilder sb = new StringBuilder();
-            try {
-                String s = readText(new File(outDir, "transcription.mid.summary"));
-                for (String line : s.split("\n")) {
-                    String t = line.trim();
-                    if (t.startsWith("total ")) {
-                        total = Integer.parseInt(t.substring(6).trim());
-                    } else if (t.startsWith("track ")) {
-                        String[] p = t.split(" ");
-                        if (p.length >= 5) {
-                            tracks++;
-                            StringBuilder lab = new StringBuilder();
-                            for (int i = 3; i < p.length - 1; i++) {
-                                if (lab.length() > 0) lab.append(' ');
-                                lab.append(p[i]);
-                            }
-                            sb.append("• ").append(lab.toString().replace('_', ' '))
-                              .append(" — ").append(p[p.length - 1]).append(" notes\n");
-                        }
-                    }
-                }
-            } catch (Exception ignored) {}
-            setChip(chipBpm, "TRACKS", "" + tracks);
-            setChip(chipKey, "NOTES", "" + total);
-            setChip(chipMeter, "ENGINE", "MuScriptor");
-            abcView.setText("Multi-instrument transcription (MuScriptor)\n"
-                    + total + " notes in " + tracks + " track(s):\n\n" + sb
-                    + "\nThe multi-track MIDI is saved to Downloads and plays with Listen.");
-            abcView.setTextColor(TEXT);
-            if (scoreScroll != null) scoreScroll.setVisibility(View.GONE);
-            scorePlaceholder.setVisibility(View.VISIBLE);
-            scorePlaceholder.setText("Multi-instrument mode produces MIDI tracks, not a lead-sheet score. Switch the engine to Lead sheet for a rendered score.");
-            boolean hasMid = mid.exists() && mid.length() > 0;
-            listenBtn.setEnabled(hasMid);
-            midiBtn.setEnabled(hasMid);
-            pdfBtn.setEnabled(false);
-            instrBtn.setEnabled(false);
-            voiceDownBtn.setEnabled(false);
-            voiceUpBtn.setEnabled(false);
-            exportBtn.setEnabled(true);
-            copyAbcBtn.setEnabled(false);
-        } catch (Exception e) {
-            log("Could not load MuScriptor results: " + e.getMessage());
-        }
-    }
 
     private void loadResults(File outDir) {
         try {
             File abcFile = new File(outDir, "score.abc");
             currentAbc = readText(abcFile);
             currentOutDir = outDir;
-            muResultsActive = false;
-            muListenLoaded = false;
             Abc abc = Abc.parse(currentAbc);
             setChip(chipBpm, "BPM", abc.bpmText());
             setChip(chipKey, "KEY", abc.keyText());
@@ -2629,7 +2210,7 @@ public class MainActivity extends Activity {
                     if (audio.exists()) setSong(audio, e.optString("song"));
                     if (out.exists()) {
                         stopScorePlayer();
-                        loadAnyResults(out);
+                        loadResults(out);
                         log("Loaded previous results: " + e.optString("song"));
                     } else {
                         log("Output folder for that entry is gone.");

@@ -39,9 +39,6 @@ if [ -f $ENGINE/libggml-opencl.so ]; then
 else
   echo "WARNING: libggml-opencl.so missing — OpenCL GPU option unavailable"
 fi
-# MuScriptor engine (SheetStudio v2.0): self-contained C++ binary
-# (muscriptor.cpp, MIT) — links only system libc/libm/libdl.
-$STRIP -o staging/lib/arm64-v8a/libmuscriptor.so $ROOT/engine/muscriptor/muscriptor_cli
 ls -la staging/lib/arm64-v8a/
 
 echo "== resources =="
@@ -69,8 +66,8 @@ if [ ! -f sheetsage2.keystore ]; then
     -dname "CN=SheetSage2, O=Rabby Bhai, C=BD"
 fi
 $BT/apksigner sign --ks sheetsage2.keystore --ks-pass pass:sheetsage2pass \
-  --key-pass pass:sheetsage2pass --out SheetSage2.apk build/app-aligned.apk
-$BT/apksigner verify --print-certs SheetSage2.apk | head -3
-$BT/aapt2 dump badging SheetSage2.apk | head -4
-ls -la SheetSage2.apk
+  --key-pass pass:sheetsage2pass --out SheetSage2_v1.26.apk build/app-aligned.apk
+$BT/apksigner verify --print-certs SheetSage2_v1.26.apk | head -3
+$BT/aapt2 dump badging SheetSage2_v1.26.apk | head -4
+ls -la SheetSage2_v1.26.apk
 echo "APK_BUILD_DONE"
