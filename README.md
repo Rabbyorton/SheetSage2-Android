@@ -68,4 +68,8 @@ engine/                       Engine support files
 
 ## License
 
-Private project — all rights reserved.
+MIT License — see [LICENSE](LICENSE) for the full text.
+
+Copyright (c) 2026 MD. Shamim Masud Rabby
+
+Third-party components included in this repository, such as the yue2.cpp engine under `engine/`, remain under their own respective licenses.
