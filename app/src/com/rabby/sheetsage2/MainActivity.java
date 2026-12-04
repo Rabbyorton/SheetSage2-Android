@@ -457,6 +457,7 @@ public class MainActivity extends Activity {
         header.addView(settingsBtn);
         root.addView(header);
         root.addView(label("Audio → lead sheet · score · MIDI — local, offline, on your phone", 12.5f, MUTED, false));
+        root.addView(label("Originally created by MD. Shamim Masud Rabby · MIT License", 11, MUTED, false));
 
         // Model card
         LinearLayout mc = card();

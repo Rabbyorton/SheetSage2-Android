@@ -2,6 +2,8 @@
 
 An on-device Android app that transcribes a song into a lead sheet — ABC notation, MIDI and chords — with no cloud and no server.
 
+**Originally created by MD. Shamim Masud Rabby** — licensed under the [MIT License](LICENSE). See [NOTICE](NOTICE) for attribution.
+
 ## Overview
 
 SheetSage2 Android runs the SheetSage2/YuE2 transcription engine entirely on the phone. Pick a song, and the app produces a lead sheet (ABC), MIDI output and chord information, then auto-exports the results to `Download/SheetSage2/<song>/` where any other app can pick them up.

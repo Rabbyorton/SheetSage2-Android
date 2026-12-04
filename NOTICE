@@ -1,0 +1,16 @@
+SheetSage2 Android
+
+Copyright (c) 2026 MD. Shamim Masud Rabby
+
+This software was originally created by MD. Shamim Masud Rabby
+and is licensed under the MIT License — see the LICENSE file
+for the full license text.
+
+Attribution: when redistributing this software or a work based
+on it, please keep the above copyright notice, the LICENSE file,
+and this NOTICE file intact.
+
+Third-party components included in this repository, such as the
+yue2.cpp engine under engine/, remain under their own respective
+licenses. Model files downloaded by the app from Hugging Face are
+not part of this repository and are not covered by this notice.
