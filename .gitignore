@@ -1,0 +1,23 @@
+# Android / Java build output
+*.apk
+*.idsig
+build/
+out/
+*.class
+
+# Signing — never commit keystores
+*.keystore
+*.jks
+keystore.properties
+
+# Model files
+*.gguf
+*.bin
+*.onnx
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+local.properties
