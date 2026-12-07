@@ -8,12 +8,11 @@ import java.util.regex.Pattern;
 
 /** Display-only ABC preparation for the ABCjs score view (v1.39).
  *
- *  Mirrors GenerateMIDI's with_staff_labels (engine/abc.py): the
- *  header V: declarations get name="VOC" / name="INS" (short forms
- *  since v1.40, Rabby's call — the long "…melody" labels ate width
- *  on phone-width sheets), which is the mechanism ABCjs uses to
- *  print staff labels. GenerateMIDI's ABC already carries header V:
- *  lines, so it only rewrites them; the SheetSage2 engine switches
+ *  The header V: declarations get name="VOC" / name="INS" (short
+ *  forms since v1.40, Rabby's call — the long "…melody" labels ate
+ *  width on phone-width sheets), which is the mechanism ABCjs uses
+ *  to print staff labels. Where header V: lines already exist they
+ *  are only rewritten; the SheetSage2 engine switches
  *  voices inline in the body and may declare no header V: lines at
  *  all, so a missing declaration is INSERTED before the K: line.
  *
@@ -125,7 +124,7 @@ public class DisplayAbc {
                 // A body switch that itself carries a name= (an engine
                 // declaring voices after K:) must not override the
                 // header label — align it. Plain switches pass through
-                // untouched, as in GenerateMIDI.
+                // untouched.
                 if (t.contains("name=") || t.contains("snm=")) {
                     String label = cur.equals(id1) ? LABEL_1 : cur.equals(id2) ? LABEL_2 : null;
                     if (label != null) line = withLabel(t, label);
@@ -146,7 +145,7 @@ public class DisplayAbc {
     }
 
     /** A header V: line with its name= set to {@code label} — the
-     *  same rewrite GenerateMIDI's with_staff_labels performs
+     *  standard staff-label rewrite
      *  (replace name="..." / name=\S+, else append; snm= follows). */
     private static String withLabel(String vLine, String label) {
         String rest = vLine;

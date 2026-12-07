@@ -66,9 +66,8 @@ import java.util.Locale;
  *  staff notation in a SCORE (ABC) panel like Rabby's reference shot,
  *  with Listen playback, MIDI/PDF export, Instrumental and
  *  Voice ±8va playback variants, ABC editing and a Songbook.
- *  v1.39: the staff itself is engraved by ABCjs in a WebView — the
- *  exact pattern Rabby's GenerateMIDI app uses on his PC (vendored
- *  abcjs-basic 6.7.3 + a renderAbc harness page + ~3 s SVG
+ *  v1.39: the staff itself is engraved by ABCjs in a WebView
+ *  (vendored abcjs-basic 6.7.3 + a renderAbc harness page + ~3 s SVG
  *  self-verification + ABC-text fallback). The hand-drawn ScoreView
  *  no longer draws any UI; it remains only as the parser behind the
  *  has-score checks and as the last-resort PDF path if the engraver
@@ -184,7 +183,7 @@ public class MainActivity extends Activity {
 
     // score panel
     // v1.39: the staff is an ABCjs WebView stacked over an ABC-text
-    // fallback (GenerateMIDI's notation_stack), NOT the hand-drawn
+    // fallback stack, NOT the hand-drawn
     // ScoreView. scoreStack is the FrameLayout holding both layers
     // (the WebView, and the fallback text in its own scroller).
     private FrameLayout scoreStack;
@@ -192,7 +191,7 @@ public class MainActivity extends Activity {
     private TextView scoreFallbackText;
     private ScrollView scoreFallbackScroll;
     private LinearLayout scoreCard;
-    // Notation state, mirroring GenerateMIDI's _notation_* fields.
+    // Notation state for the engraved score view.
     private String notationAbc = "";        // the DISPLAY abc (DisplayAbc-prepared)
     private boolean notationPageLoaded = false;
     private int notationGen = 0;            // render generation (stale-poll guard)
@@ -250,7 +249,7 @@ public class MainActivity extends Activity {
                 timeLabel.setText(fmtTime(pos) + " / " + fmtTime(dur));
                 // v1.39: no staff playhead — the ABCjs engraving is
                 // finished artwork (the accepted trade for a real
-                // engraver, same as GenerateMIDI). Seek bar + time
+                // engraver). Seek bar + time
                 // label still track playback.
                 ui.postDelayed(this, 250);
             }
@@ -931,8 +930,8 @@ public class MainActivity extends Activity {
         scorePlaceholder.setTextSize(12.5f);
         scorePlaceholder.setPadding(dp(10), dp(16), dp(10), dp(16));
         sheet.addView(scorePlaceholder);
-        // v1.39: the sheet area is GenerateMIDI's notation_stack in
-        // Android form — a FrameLayout holding the ABCjs WebView
+        // v1.39: the sheet area is a notation stack in Android
+        // form — a FrameLayout holding the ABCjs WebView
         // (layer 0) and an ABC-text fallback in its own scroller
         // (layer 1). The WebView scrolls the engraved sheet inside
         // the same fixed-height window (v1.24) the hand-drawn view
@@ -945,8 +944,8 @@ public class MainActivity extends Activity {
         scoreWeb.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, String url) { return true; }
             @Override public void onPageFinished(WebView v, String url) {
-                // Mirror of GenerateMIDI's _notation_loaded: renders
-                // issued before the page is ready are deferred to here.
+                // Renders issued before the page is ready are
+                // deferred to here.
                 notationPageLoaded = true;
                 if (currentAbc != null && !notationAbc.isEmpty()) renderNotation();
             }
@@ -967,7 +966,7 @@ public class MainActivity extends Activity {
         scoreFallbackScroll.addView(scoreFallbackText);
         scoreStack.addView(scoreFallbackScroll);
         // Debounced re-render when the sheet's width changes
-        // (rotation, split-screen) — GenerateMIDI's resize hook.
+        // (rotation, split-screen) resize hook.
         scoreWeb.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override public void onLayoutChange(View v, int l, int t, int r, int b,
                                                  int ol, int ot, int orr, int ob) {
@@ -1546,7 +1545,7 @@ public class MainActivity extends Activity {
         if (listenBtn != null) listenBtn.setText("▷ Listen");
     }
 
-    // ------------------------------------------------------------ notation (v1.39: ABCjs, the GenerateMIDI pattern)
+    // ------------------------------------------------------------ notation (v1.39: ABCjs engraving)
     /** One WebView configuration for every notation surface (card,
      *  full-screen viewer, PDF): JavaScript on ONLY for the bundled
      *  local page, file access limited to the app assets, network
@@ -1585,7 +1584,7 @@ public class MainActivity extends Activity {
     private static final int ABCJS_SVG_EXTRA = 30;
 
     /** The staff width for the card's WebView, in CSS px — the same
-     *  formula shape as GenerateMIDI's _notation_width (pane width
+     *  formula shape (pane width
      *  minus what the renderer adds around the staff; 720 before
      *  first layout). */
     private int notationWidthCss() {
@@ -1618,11 +1617,11 @@ public class MainActivity extends Activity {
         if (scoreFallbackScroll != null) scoreFallbackScroll.setVisibility(View.VISIBLE);
     }
 
-    /** GenerateMIDI's _render_notation, mirrored: prepare the
+    /** Render the notation: prepare the
      *  display ABC (DisplayAbc — stored ABC untouched), hand it to
      *  the page's renderAbc at the current width, then verify.
      *  Calls made before the harness page has loaded are deferred
-     *  by the page-finished callback, exactly as on the PC. */
+     *  by the page-finished callback. */
     private void renderNotation() {
         if (currentAbc == null) { notationAbc = ""; return; }
         notationAbc = DisplayAbc.prepare(currentAbc, showVoice2, mode == MODE_FULL);
@@ -1645,7 +1644,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** The self-verification poll, GenerateMIDI's _notation_verify_tick:
+    /** The self-verification poll:
      *  every 300 ms, up to 10 attempts (~3 s), check that a real SVG
      *  exists in #notation; a newer render (generation change)
      *  supersedes the check. */
@@ -1670,7 +1669,7 @@ public class MainActivity extends Activity {
         }
     };
 
-    /** GenerateMIDI's _notation_maybe_rerender: debounced (300 ms)
+    /** Debounced (300 ms) re-render check:
      *  re-render when the sheet's width actually changed, only
      *  while the web layer is the one showing. */
     private final Runnable notationResizeRunnable = new Runnable() {
@@ -1683,7 +1682,7 @@ public class MainActivity extends Activity {
         }
     };
 
-    /** GenerateMIDI's _notation_fall_back: switch the stack to the
+    /** Fallback: switch the stack to the
      *  ABC text and put the reason in the status line as well as
      *  the log — never a silent blank. */
     private void notationFallBack(String reason) {

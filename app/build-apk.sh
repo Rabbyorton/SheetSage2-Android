@@ -15,8 +15,7 @@ rm -rf build staging
 mkdir -p build/classes build/dex staging/lib/arm64-v8a
 
 echo "== staging assets (v1.40: ABCjs notation page) =="
-# The ABCjs bundle is the byte-identical vendored copy from Rabby's
-# GenerateMIDI app (app/vendor/abcjs/abcjs-basic-min.js, v6.7.3),
+# The ABCjs bundle is a vendored copy of abcjs-basic v6.7.3,
 # plus the notation.html harness. Loaded by WebViews from
 # file:///android_asset/ — fully offline, no network.
 mkdir -p staging/assets

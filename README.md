@@ -36,7 +36,7 @@ The working configuration is **Device CPU, Model Q8_0, Threads Auto**. A song of
 - **Fully on-device transcription** — song → lead sheet (ABC), MIDI and chords, computed locally on the phone.
 - **CPU + Q8_0 engine** — quantised model running on CPU with automatic thread selection; no account, no upload, no network needed.
 - **Accurate ABC → MIDI conversion (since v1.26)** — per-voice tracks, `Z` multi-measure rests honoured, mid-song key and meter changes applied, and corrected chord voicings.
-- **Engraved score view** — the lead sheet is rendered by the ABCjs notation engine (the same notation engine as the GenerateMIDI desktop app): real clefs and a real music font, both VOC and INS staves, correct beaming and spacing, plus a full-screen view with fit-to-width and pinch zoom.
+- **Engraved score view** — the lead sheet is rendered by the ABCjs notation engine: real clefs and a real music font, both VOC and INS staves, correct beaming and spacing, plus a full-screen view with fit-to-width and pinch zoom.
 - **Faster transcription** — the engine automatically uses the best instruction set your CPU supports, and Smart Auto picks the thread count for your phone.
 - **Compact Library** — recent transcriptions in compact rows, with search, sorting and automatic duplicate cleanup.
 - **PDF from the same engraving** — the exported PDF is printed from the same engraved score you see on screen.
