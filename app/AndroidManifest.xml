@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.rabby.sheetsage2"
-    android:versionCode="36"
-    android:versionName="1.26">
+    android:versionCode="50"
+    android:versionName="1.40">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -17,13 +17,6 @@
         android:extractNativeLibs="true"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false">
-        <!-- Declare the vendor OpenCL library so Android's linker
-             namespace admits Qualcomm's /vendor/lib64/libOpenCL.so
-             into this app (the documented route for vendor public
-             libraries, API 31+). Without it the ICD loader's load of
-             the vendor driver is refused ("not accessible for the
-             namespace", v1.10) — and the bare-soname workaround made
-             the loader load the app's own stub and hang (v1.11+). -->
         <uses-native-library
             android:name="libOpenCL.so"
             android:required="false" />
@@ -41,5 +34,10 @@
             android:name=".EngineService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <provider
+            android:name=".ShareProvider"
+            android:authorities="com.rabby.sheetsage2.share"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

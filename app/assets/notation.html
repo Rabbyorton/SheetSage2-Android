@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="abcjs-basic-min.js"></script>
+<style>
+  html, body { margin: 0; padding: 0; background: #ffffff; }
+  body { font-family: sans-serif; }
+  #paper { background: #ffffff; margin: 0; padding: 6px 0; }
+  #msg { color: #5a5a69; padding: 18px 14px; font-size: 13px; }
+  #err { color: #c33d17; padding: 0 14px; font-size: 12px; }
+  svg text { user-select: none; }
+</style></head>
+<body>
+<div id="msg">Notation appears here after a run.</div>
+<div id="paper" style="display:none"><div id="notation"></div></div>
+<div id="err"></div>
+<script>
+  var _abc = "";
+  window._lastStaffWidth = 720;
+  function renderAbc(a, w, grid) {
+    _abc = a || "";
+    if (typeof w === 'number' && w > 100) window._lastStaffWidth = w;
+    var msg = document.getElementById('msg');
+    var paper = document.getElementById('paper');
+    if (!_abc.trim()) { msg.style.display = 'block'; paper.style.display = 'none'; return; }
+    if (!window.ABCJS) {
+      document.getElementById('err').textContent = 'Notation error: abcjs failed to load';
+      return;
+    }
+    try {
+      var _opts = {responsive: "resize", staffwidth: window._lastStaffWidth};
+      if (grid) _opts.chordGrid = {};
+      ABCJS.renderAbc("notation", _abc, _opts);
+      msg.style.display = 'none'; paper.style.display = 'block';
+      document.getElementById('err').textContent = '';
+    } catch (e) {
+      document.getElementById('err').textContent = 'Notation error: ' + e;
+    }
+  }
+  function contentHeight() {
+    var paper = document.getElementById('paper');
+    if (!paper || paper.style.display === 'none') return 0;
+    return Math.ceil(paper.getBoundingClientRect().height) + 12;
+  }
+  window.addEventListener('load', function () { if (_abc) renderAbc(_abc, window._lastStaffWidth); });
+</script>
+</body></html>

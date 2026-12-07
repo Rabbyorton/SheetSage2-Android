@@ -14,10 +14,10 @@ The working configuration is **Device CPU, Model Q8_0, Threads Auto**. A song of
 
 | | |
 |---|---|
-| <img src="docs/screenshots/01-home-and-score.jpg" width="260" alt="Home screen with Q8 model ready, a song loaded, and the transcribed lead sheet with chords"> | <img src="docs/screenshots/02-score-and-export.jpg" width="260" alt="Score view with playback, Edit, MIDI, PDF and Voice octave options, plus Export ABC + MIDI to Downloads"> |
-| **Home & score** — CPU model (Q8) ready, a song loaded, and the finished lead sheet with chords (this run: done in 7:20) | **Score & export** — listen back, edit, save to the Songbook, or export MIDI / PDF; voice can be shifted ±8va |
-| <img src="docs/screenshots/03-settings-theme-and-device.jpg" width="260" alt="Settings: themes and palettes, with CPU full strength selected as the compute device"> | <img src="docs/screenshots/04-settings-model-and-threads.jpg" width="260" alt="Settings: Model Auto (Q8 on CPU, F32 on GPU) and CPU Threads set to Auto"> |
-| **Settings — appearance & device** — Dark / OLED / Dusk / Light themes and colour palettes; CPU — full strength is the proven compute path | **Settings — model & threads** — Model: Auto (Q8 on CPU, F32 on GPU, recommended); Q8_0 is 1.01 GB, F32 is 2.76 GB; CPU Threads: Auto |
+| <img src="docs/screenshots/01-home-and-score.jpg" width="260" alt="Home screen with Q8 model ready, a song loaded, and the engraved lead sheet with VOC and INS staves and chords"> | <img src="docs/screenshots/02-score-and-export.jpg" width="260" alt="Results with detected BPM, key and meter, the ABC notation with Export / Share and Copy ABC, and the Library of recent transcriptions"> |
+| **Home & score** — CPU model (Q8) ready, a song loaded, and the finished engraved lead sheet with chords | **Results, export & library** — detected BPM, key and meter over the ABC notation; export or share the result, copy the ABC, and find past transcriptions in the Library |
+| <img src="docs/screenshots/03-settings-theme-and-device.jpg" width="260" alt="Full-screen score view: the engraved lead sheet with VOC and INS staves, fit to width with zoom controls"> | <img src="docs/screenshots/04-settings-model-and-threads.jpg" width="260" alt="Settings: Model Auto (Q8 on CPU, F32 on GPU) and CPU Threads set to Auto"> |
+| **Full-screen score** — the engraved sheet at full width; pinch, or use the − / + buttons, to zoom in on any passage, and Fit to width returns to the full page | **Settings — model & threads** — Model: Auto (Q8 on CPU, F32 on GPU, recommended); Q8_0 is 1.01 GB, F32 is 2.76 GB; CPU Threads: Auto |
 | <img src="docs/screenshots/05-library-and-log.jpg" width="260" alt="Library of recent transcriptions, each with date, BPM and key"> | <img src="docs/screenshots/06-transcription-log.jpg" width="260" alt="Transcription log showing the on-device engine decoding, MIDI generated, and files saved to Download/SheetSage2"> |
 | **Library** — recent transcriptions are kept with their detected BPM and key | **Transcription log** — the on-device engine at work: audio encoded and decoded locally, MIDI generated, files saved to `Download/SheetSage2/<song>/` |
 
@@ -35,17 +35,20 @@ The working configuration is **Device CPU, Model Q8_0, Threads Auto**. A song of
 
 - **Fully on-device transcription** — song → lead sheet (ABC), MIDI and chords, computed locally on the phone.
 - **CPU + Q8_0 engine** — quantised model running on CPU with automatic thread selection; no account, no upload, no network needed.
-- **Accurate ABC → MIDI conversion (v1.26)** — per-voice tracks, `Z` multi-measure rests honoured, mid-song key and meter changes applied, and corrected chord voicings.
-- **Score view** — renders the lead sheet in-app (first voice; the initial key signature is drawn).
+- **Accurate ABC → MIDI conversion (since v1.26)** — per-voice tracks, `Z` multi-measure rests honoured, mid-song key and meter changes applied, and corrected chord voicings.
+- **Engraved score view** — the lead sheet is rendered by the ABCjs notation engine (the same notation engine as the GenerateMIDI desktop app): real clefs and a real music font, both VOC and INS staves, correct beaming and spacing, plus a full-screen view with fit-to-width and pinch zoom.
+- **Faster transcription** — the engine automatically uses the best instruction set your CPU supports, and Smart Auto picks the thread count for your phone.
+- **Compact Library** — recent transcriptions in compact rows, with search, sorting and automatic duplicate cleanup.
+- **PDF from the same engraving** — the exported PDF is printed from the same engraved score you see on screen.
 - **Automatic export** — finished transcriptions are exported to `Download/SheetSage2/<song>/`.
 - **Installs as an update** — signed with a consistent keystore, so new versions install over older ones without losing data or models.
 
 ## Tech Stack
 
 - **Platform:** Android (developed and tested on Xiaomi Redmi Turbo 3, Snapdragon 8s Gen 3 / Adreno 735, HyperOS)
-- **App:** native Java (`MainActivity`, `EngineService`, `AbcMidi`, `ScoreView`)
+- **App:** native Java (`MainActivity`, `EngineService`, `AbcMidi`, `DisplayAbc`); score rendering by the ABCjs notation engine
 - **Engine:** native SheetSage2/YuE2 engine, Q8_0 quantisation, CPU inference
-- **Output formats:** ABC notation, MIDI
+- **Output formats:** ABC notation, MIDI, PDF, MusicXML
 
 ## Project Structure
 
@@ -57,7 +60,8 @@ app/                          Android app
     MainActivity.java         Main UI
     EngineService.java        Transcription engine service
     AbcMidi.java              ABC → MIDI converter
-    ScoreView.java            Lead-sheet score rendering
+    DisplayAbc.java           Display-score preparation for ABCjs
+  assets/                     ABCjs notation engine and score page
   engine/                     Native engine
 engine/                       Engine support files
 docs/screenshots/             App screenshots used in this README
@@ -81,13 +85,13 @@ docs/screenshots/             App screenshots used in this README
 
 ## Current Status
 
-**v1.26 (version code 36, built 3 December 2026)** — current release, built on the v1.25 lead-sheet baseline. v1.26 fixes the ABC → MIDI converter (per-voice tracks, honoured `Z` rests, applied key/meter changes, corrected chord voicings); host tests passed against the reference parser, and the build was confirmed working on-device. This is the canonical Android baseline going forward.
+**v1.40 (version code 50, built 7 December 2026)** — current release. The score is now engraved by the ABCjs notation engine, with a full-screen fit-to-width and zoom view and short VOC / INS staff labels; the engine automatically uses the best instruction set your CPU supports, with smarter Auto thread selection; the Library is compact, with search and sort; and the PDF export is printed from the same engraved score. It installs as an update over v1.26, keeping your models and library.
 
 ## Notes / Limitations
 
 - **CPU is the working path.** GPU acceleration is not currently functional on Snapdragon 8s Gen 3 / Adreno 735 under HyperOS: Vulkan Q8 shaders do not compile, and OpenCL is blocked in the Qualcomm driver initialisation. GPU failure falls back to CPU automatically.
 - Transcription time is dominated by the fixed 300-second encoder window, so short songs take about as long as 5-minute ones.
-- The score view draws the first voice and the initial key signature only.
+- In the engraved score view, tapping a note highlights it; playback does not move a highlight across the score.
 - Compatibility with 16 KB page-size devices is a remaining risk.
 
 ## License

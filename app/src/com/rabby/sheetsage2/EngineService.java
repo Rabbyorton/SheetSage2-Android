@@ -39,6 +39,13 @@ public class EngineService extends Service {
     public static final String EXTRA_SONG_NAME = "songName";
     public static final String EXTRA_DEVICE = "device";   // "CPU" or "Vulkan0"
     public static final String EXTRA_THREADS = "threads"; // 0 = engine default (all cores)
+    public static final String EXTRA_CANCEL = "cancel";   // v1.30: stop the running engine
+
+    // v1.30 cancel support: the activity sends a cancel intent; the
+    // service destroys the live engine process and the run thread
+    // writes CANCELLED instead of DONE.
+    static volatile Process activeProcess = null;
+    static volatile boolean cancelRequested = false;
 
     private static final String CHANNEL = "engine";
     private PowerManager.WakeLock wakeLock;
@@ -63,7 +70,23 @@ public class EngineService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && intent.getBooleanExtra(EXTRA_CANCEL, false)) {
+            cancelRequested = true;
+            Process p = activeProcess;
+            if (p != null) {
+                p.destroy();
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        try { Thread.sleep(3000); } catch (InterruptedException e) { return; }
+                        Process p2 = activeProcess;
+                        if (p2 != null) { try { p2.destroyForcibly(); } catch (Throwable ignored) {} }
+                    }
+                }).start();
+            }
+            return START_NOT_STICKY;
+        }
         if (intent == null || running) return START_NOT_STICKY;
+        cancelRequested = false;
         final String audio = intent.getStringExtra(EXTRA_AUDIO);
         final String outDirPath = intent.getStringExtra(EXTRA_OUTDIR);
         final String model = intent.getStringExtra(EXTRA_MODEL);
@@ -137,7 +160,14 @@ public class EngineService extends Service {
                 } catch (Throwable e) {
                     appendLog(outDir, "Engine launch error: " + e + "\n");
                 }
-                writeStatus(outDir, "DONE " + code);
+                if (cancelRequested) {
+                    try { new File(outDir, "INCOMPLETE").createNewFile(); } catch (Exception ignored) {}
+                    appendLog(outDir, "[cancelled by user]\n");
+                    writeStatus(outDir, "CANCELLED " + code);
+                } else {
+                    writeStatus(outDir, "DONE " + code);
+                }
+                activeProcess = null;
                 running = false;
                 if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
                 stopForeground(true);
@@ -229,6 +259,7 @@ public class EngineService extends Service {
         appendLog(outDir, "[run] device=" + dev + " threads=" + (threads > 0 ? "" + threads : "all")
                 + " model=" + new File(model).getName() + vkSafe + "\n");
         Process proc = pb.start();
+        activeProcess = proc;
         // Startup watchdog: a healthy engine prints its first lines
         // within seconds. The OpenCL soname attempt hung inside the
         // loader for 26+ minutes with ZERO output — never let a
@@ -289,7 +320,9 @@ public class EngineService extends Service {
         }
         fos.close();
         wd.interrupt();
-        return proc.waitFor();
+        int rc = proc.waitFor();
+        if (activeProcess == proc) activeProcess = null;
+        return rc;
     }
 
 
